@@ -52,6 +52,31 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(counts["praise"], 1)
         self.assertTrue(summary["signals"][0]["examples"])
 
+    def test_comment_themes_connect_repeated_requests_to_examples(self):
+        summary = summarize_comments([
+            {"text": "Could you make a beginner recipe next?"},
+            {"text": "Please make a beginner recipe with lentils."},
+            {"text": "Why use red lentils instead of green lentils?"},
+        ])
+        self.assertIn("beginner recipe", {
+            theme["theme"] for theme in summary["requestThemes"]
+        })
+        request_theme = next(
+            theme for theme in summary["requestThemes"]
+            if theme["theme"] == "beginner recipe"
+        )
+        self.assertEqual(request_theme["commentCount"], 2)
+        self.assertEqual(request_theme["sharePercent"], 67)
+        self.assertEqual(len(request_theme["examples"]), 2)
+
+    def test_comment_can_register_as_both_question_and_request(self):
+        summary = summarize_comments([
+            {"text": "Could you make a beginner recipe next?"},
+        ])
+        counts = {signal["category"]: signal["count"] for signal in summary["signals"]}
+        self.assertEqual(counts["requests"], 1)
+        self.assertEqual(counts["questions"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

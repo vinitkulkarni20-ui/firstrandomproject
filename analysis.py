@@ -16,6 +16,13 @@ STOP_WORDS = {
     "would", "you", "your",
 }
 
+THEME_STOP_WORDS = STOP_WORDS | {
+    "thanks", "thank", "love", "loved", "great", "awesome", "amazing",
+    "excellent", "helpful", "fantastic", "brilliant", "best", "please",
+    "video", "videos", "channel", "watch", "watched", "watching",
+    "subscribe", "subscribed", "comment", "comments",
+}
+
 SIGNAL_PATTERNS = {
     "requests": re.compile(
         r"\b(please|can you|could you|would you|next video|tutorial on|"
@@ -36,9 +43,13 @@ SIGNAL_PATTERNS = {
 }
 
 
+def _tokens(text):
+    return re.findall(r"[^\W_]+(?:['’][^\W_]+)?", (text or "").lower(), re.UNICODE)
+
+
 def words(text):
     return {
-        word for word in re.findall(r"[a-z0-9']+", (text or "").lower())
+        word for word in _tokens(text)
         if len(word) > 2 and word not in STOP_WORDS
     }
 
@@ -122,6 +133,61 @@ def _scale(values):
     return [(value - low) / (high - low) for value in values]
 
 
+def _extract_themes(comments, total_comments):
+    phrase_counts = Counter()
+    phrase_examples = defaultdict(list)
+    term_counts = Counter()
+    term_examples = defaultdict(list)
+
+    for comment in comments:
+        text = comment.get("text", "")
+        tokens = [
+            token for token in _tokens(text)
+            if len(token) > 2 and token not in THEME_STOP_WORDS
+        ]
+        comment_terms = set(tokens)
+        comment_phrases = set()
+        for size in (2, 3):
+            comment_phrases.update(
+                " ".join(tokens[start:start + size])
+                for start in range(len(tokens) - size + 1)
+                if len(set(tokens[start:start + size])) > 1
+            )
+
+        for term in comment_terms:
+            term_counts[term] += 1
+            if len(term_examples[term]) < 2:
+                term_examples[term].append(text[:240])
+        for phrase in comment_phrases:
+            phrase_counts[phrase] += 1
+            if len(phrase_examples[phrase]) < 2:
+                phrase_examples[phrase].append(text[:240])
+
+    phrases = [
+        (phrase, count) for phrase, count in phrase_counts.items() if count >= 2
+    ]
+    if phrases:
+        selected = sorted(phrases, key=lambda row: (-row[1], row[0]))[:8]
+        examples = phrase_examples
+    else:
+        selected = [
+            (term, count) for term, count in term_counts.items() if count >= 2
+        ]
+        selected = sorted(selected, key=lambda row: (-row[1], row[0]))[:8]
+        examples = term_examples
+
+    return [
+        {
+            "theme": theme,
+            "commentCount": count,
+            "sharePercent": round(count / total_comments * 100)
+            if total_comments else 0,
+            "examples": examples[theme],
+        }
+        for theme, count in selected
+    ]
+
+
 def rank_video_sets(videos, subscriber_count, count=5):
     newest = sorted(
         videos, key=lambda video: _timestamp(video.get("publishedAt")), reverse=True
@@ -174,21 +240,27 @@ def summarize_comments(comments):
     category_examples = defaultdict(list)
     category_counts = Counter()
     term_counts = Counter()
+    comments_by_category = defaultdict(list)
 
     for comment in comments:
         text = comment.get("text", "")
         matched = [name for name, pattern in SIGNAL_PATTERNS.items()
                    if pattern.search(text)]
-        category = matched[0] if matched else "other"
-        category_counts[category] += 1
-        if len(category_examples[category]) < 3:
-            category_examples[category].append(text[:240])
+        if not matched:
+            matched = ["other"]
+        for category in matched:
+            category_counts[category] += 1
+            comments_by_category[category].append(comment)
+            if len(category_examples[category]) < 3:
+                category_examples[category].append(text[:240])
         term_counts.update(words(text))
 
     return {
         "commentCount": len(comments),
         "signals": [
             {"category": category, "count": amount,
+             "sharePercent": round(amount / len(comments) * 100)
+             if comments else 0,
              "examples": category_examples[category]}
             for category, amount in category_counts.most_common()
         ],
@@ -196,4 +268,14 @@ def summarize_comments(comments):
             {"term": term, "count": amount}
             for term, amount in term_counts.most_common(10)
         ],
+        "themes": _extract_themes(comments, len(comments)),
+        "requestThemes": _extract_themes(
+            comments_by_category["requests"], len(comments)
+        ),
+        "questionThemes": _extract_themes(
+            comments_by_category["questions"], len(comments)
+        ),
+        "concernThemes": _extract_themes(
+            comments_by_category["concerns"], len(comments)
+        ),
     }
