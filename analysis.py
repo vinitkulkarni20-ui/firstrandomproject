@@ -184,12 +184,79 @@ def _extract_themes(comments, total_comments):
         {
             "theme": theme,
             "commentCount": count,
-            "sharePercent": round(count / total_comments * 100)
+            "sharePercent": round(count / total_comments * 100, 1)
             if total_comments else 0,
             "examples": examples[theme],
         }
         for theme, count in selected
     ]
+
+
+def comment_takeaways(insights):
+    total = insights["commentCount"]
+    if not total:
+        return ["No comments were available to analyze."]
+
+    labels = {
+        "praise": "praise",
+        "concerns": "concerns",
+        "requests": "requests",
+        "questions": "questions",
+    }
+    counts = {
+        signal["category"]: signal["count"]
+        for signal in insights["signals"]
+    }
+    recognized = [
+        (category, counts.get(category, 0))
+        for category in labels
+        if counts.get(category, 0)
+    ]
+    takeaways = []
+    if not recognized:
+        takeaways.append(
+            "No clear praise, concern, request, or question pattern was "
+            "recognized in this sample."
+        )
+    else:
+        category, count = max(recognized, key=lambda item: item[1])
+        share = count / total * 100
+        if share >= 5:
+            takeaways.append(
+                f"The strongest detectable signal is {labels[category]}: "
+                f"{count:,} comments ({share:.1f}% of the sample)."
+            )
+        else:
+            takeaways.append(
+                "No single recognizable response pattern dominates. "
+                f"The most common detected signal is {labels[category]} "
+                f"in {count:,} comments ({share:.1f}%)."
+            )
+
+    recurring = insights["themes"][:3]
+    if recurring:
+        phrases = ", ".join(
+            f'"{theme["theme"]}" ({theme["commentCount"]:,}, '
+            f"{theme['sharePercent']:.1f}%)"
+            for theme in recurring
+        )
+        takeaways.append("Repeated topic phrases in the sample: " + phrases + ".")
+
+    for signal_category, category_label, key in (
+        ("requests", "request", "requestThemes"),
+        ("questions", "question", "questionThemes"),
+        ("concerns", "concern", "concernThemes"),
+        ("praise", "praise", "praiseThemes"),
+    ):
+        themes = insights[key]
+        if counts.get(signal_category, 0) >= 2 and themes:
+            theme = themes[0]
+            takeaways.append(
+                f'A repeated {category_label} topic is "{theme["theme"]}" '
+                f"({theme['commentCount']:,} comments)."
+            )
+
+    return takeaways
 
 
 def _comment_timestamps(comments):
@@ -299,7 +366,7 @@ def summarize_comments(comments):
         "commentCount": len(comments),
         "signals": [
             {"category": category, "count": amount,
-             "sharePercent": round(amount / len(comments) * 100)
+             "sharePercent": round(amount / len(comments) * 100, 1)
              if comments else 0,
              "examples": category_examples[category]}
             for category, amount in category_counts.most_common()

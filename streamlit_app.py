@@ -3,7 +3,7 @@ import os
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
-from analysis import summarize_comments
+from analysis import comment_takeaways, summarize_comments
 from youtube_api import (
     YouTubeApiError,
     get_channel,
@@ -52,7 +52,7 @@ def _analyze_channel(api_key, channel, progress_callback):
             "commentInsights": summarize_comments(comments),
         })
 
-    return {
+    result = {
         "channel": {
             key: value for key, value in channel.items()
             if key not in ("description", "uploadsPlaylistId")
@@ -61,6 +61,7 @@ def _analyze_channel(api_key, channel, progress_callback):
         "videos": video_results,
         "commentInsights": summarize_comments(all_comments),
     }
+    return result, all_comments
 
 
 def _signal_count(insights, category):
@@ -71,6 +72,30 @@ def _signal_count(insights, category):
     )
 
 
+def _render_signal_metrics(insights):
+    columns = st.columns(4)
+    for column, category, label in zip(
+        columns,
+        ("praise", "concerns", "requests", "questions"),
+        ("Praise", "Concerns", "Requests", "Questions"),
+    ):
+        signal = _signal_count(insights, category)
+        column.metric(
+            label,
+            f"{signal['count']:,}",
+            f"{signal['sharePercent']:.1f}% of comments",
+        )
+
+
+def _render_audience_readout(insights):
+    st.markdown("#### What the comments appear to be saying")
+    takeaways = comment_takeaways(insights)
+    st.info(takeaways[0])
+    for takeaway in takeaways[1:]:
+        st.markdown(f"- {takeaway}")
+    _render_signal_metrics(insights)
+
+
 def _render_theme_section(title, themes):
     st.markdown(f"#### {title}")
     if not themes:
@@ -79,131 +104,90 @@ def _render_theme_section(title, themes):
     for theme in themes:
         st.markdown(
             f"**{theme['theme'].capitalize()}** — "
-            f"{theme['commentCount']} comments ({theme['sharePercent']}%)"
+            f"{theme['commentCount']} comments ({theme['sharePercent']:.1f}%)"
         )
         if theme["examples"]:
             st.text("Example: " + theme["examples"][0])
 
 
-def _idea_themes(insights):
-    merged = {}
-    for label, themes in (
-        ("request", insights["requestThemes"]),
-        ("question", insights["questionThemes"]),
-    ):
-        for theme in themes:
-            key = theme["theme"].casefold()
-            item = merged.setdefault(key, {
-                "theme": theme["theme"],
-                "commentCount": 0,
-                "sharePercent": 0,
-                "sources": set(),
-                "examples": [],
-            })
-            item["commentCount"] = max(item["commentCount"], theme["commentCount"])
-            item["sharePercent"] = max(item["sharePercent"], theme["sharePercent"])
-            item["sources"].add(label)
-            for example in theme["examples"]:
-                if example not in item["examples"] and len(item["examples"]) < 2:
-                    item["examples"].append(example)
-    return sorted(
-        merged.values(),
-        key=lambda item: (-item["commentCount"], item["theme"]),
-    )[:5]
+def _subscriber_label(channel):
+    count = channel.get("subscriberCount")
+    return f"{count:,} subscribers" if count is not None else "subscriber count hidden"
 
 
-def _render_channel_summary(result):
-    channel = result["channel"]
-    insights = result["commentInsights"]
-    likes = _signal_count(insights, "praise")
-    concerns = _signal_count(insights, "concerns")
-    requests = _signal_count(insights, "requests")
-
-    st.subheader(channel["title"])
+def _render_peer_suggestions(peers):
+    st.subheader("Automatically selected peer channels", anchor=False)
+    if not peers:
+        st.info(
+            "No suitable peer channels were found. The analysis will still "
+            "cover your channel."
+        )
+        return
     st.caption(
-        f"{insights['commentCount']:,} comments sampled across "
-        f"{len(result['videos'])} selected videos; scanned "
-        f"{result['videoCountScanned']:,} public videos."
+        f"Selected the {len(peers)} strongest matches found; fewer than five "
+        "may be available for some channel topics."
     )
-    columns = st.columns(4)
-    columns[0].metric("Comments sampled", f"{insights['commentCount']:,}")
-    columns[1].metric("Praise signals", f"{likes['count']:,}",
-                      f"{likes['sharePercent']}% of sample")
-    columns[2].metric("Concern signals", f"{concerns['count']:,}",
-                      f"{concerns['sharePercent']}% of sample")
-    columns[3].metric("Request signals", f"{requests['count']:,}",
-                      f"{requests['sharePercent']}% of sample")
+    for index, peer in enumerate(peers, start=1):
+        reasons = ", ".join(peer["reasons"]) or "overall channel similarity"
+        st.markdown(
+            f"{index}. [{peer['title']}]({peer['url']}) — "
+            f"{_subscriber_label(peer)} · {peer['score']}% match"
+        )
+        st.caption(f"Match signals: {reasons}.")
 
+
+def _render_channel_identity(channel):
+    st.markdown(
+        f"**Your channel:** [{channel['title']}]({channel['url']}) · "
+        f"{_subscriber_label(channel)} · {channel['videoCount']:,} videos"
+    )
+
+
+def _render_video_details(video):
+    st.markdown(f"**{video['title']}**")
+    st.markdown(
+        f"[Watch video]({video['url']}) · "
+        f"{video['viewCount']:,} views · "
+        f"{video['commentsFetched']:,} comments sampled · "
+        f"Selected for: {', '.join(video['selectedFor'])}"
+    )
+    if video["commentStatus"]:
+        st.warning(video["commentStatus"])
+
+    insights = video["commentInsights"]
+    _render_theme_section("Repeated topics", insights["themes"])
     positive, negative = st.columns(2)
     with positive:
-        _render_theme_section("What viewers seem to like", insights["praiseThemes"])
+        _render_theme_section("Praise themes", insights["praiseThemes"])
     with negative:
-        _render_theme_section("Potential dislikes or friction", insights["concernThemes"])
-    _render_theme_section("Recurring audience themes", insights["themes"])
-    _render_theme_section("Repeated questions", insights["questionThemes"])
+        _render_theme_section("Concern themes", insights["concernThemes"])
+    _render_theme_section("Requests", insights["requestThemes"])
+    _render_theme_section("Questions", insights["questionThemes"])
 
-    ideas = _idea_themes(insights)
-    st.markdown("#### Possible next-video ideas")
-    if not ideas:
-        st.caption(
-            "No repeated question or request themes were detected. "
-            "Treat these as audience signals, not guarantees of demand."
-        )
+    timestamps = insights["timestampMentions"]
+    st.markdown("#### Timestamp mentions")
+    if not timestamps:
+        st.caption("No timestamp references were found in the sampled comments.")
     else:
-        for idea in ideas:
-            sources = " and ".join(sorted(idea["sources"]))
+        for mention in timestamps:
+            timestamp_url = f"{video['url']}&t={mention['seconds']}s"
             st.markdown(
-                f"**Explore: {idea['theme'].capitalize()}** — "
-                f"raised in {idea['commentCount']} comments "
-                f"({idea['sharePercent']}% of the sample; {sources})."
+                f"[{mention['timestamp']}]({timestamp_url}) — "
+                f"mentioned in {mention['commentCount']} comments"
             )
-            if idea["examples"]:
-                st.text("Example: " + idea["examples"][0])
-
-
-def _render_video(video):
-    with st.expander(video["title"]):
-        st.markdown(
-            f"[Watch video]({video['url']}) · "
-            f"{video['viewCount']:,} views · "
-            f"{video['commentsFetched']:,} comments sampled · "
-            f"Selected for: {', '.join(video['selectedFor'])}"
-        )
-        if video["commentStatus"]:
-            st.warning(video["commentStatus"])
-
-        insights = video["commentInsights"]
-        liked, disliked = st.columns(2)
-        with liked:
-            _render_theme_section("Praise themes", insights["praiseThemes"])
-        with disliked:
-            _render_theme_section("Concern themes", insights["concernThemes"])
-        _render_theme_section("Requests", insights["requestThemes"])
-        _render_theme_section("Questions", insights["questionThemes"])
-
-        timestamps = insights["timestampMentions"]
-        st.markdown("#### Timestamp mentions")
-        if not timestamps:
-            st.caption("No timestamp references were found in the sampled comments.")
-        else:
-            for mention in timestamps:
-                timestamp_url = f"{video['url']}&t={mention['seconds']}s"
-                st.markdown(
-                    f"[{mention['timestamp']}]({timestamp_url}) — "
-                    f"mentioned in {mention['commentCount']} comments"
-                )
-                if mention["examples"]:
-                    st.text("Example: " + mention["examples"][0])
+            if mention["examples"]:
+                st.text("Example: " + mention["examples"][0])
 
 
 def _run_analysis(api_key, channels):
     progress = st.progress(0.0)
     status = st.empty()
     results = []
+    peer_comments = []
     selected_video_count = 0
 
     for channel_index, channel in enumerate(channels):
-        status.info(f"Scanning videos for {channel['title']}…")
+        status.info(f"Scanning videos for {channel['title']}...")
 
         def update_video_progress(video_index, video_total, title, video_title):
             status.info(
@@ -211,8 +195,12 @@ def _run_analysis(api_key, channels):
                 f"{video_index + 1} of {video_total}: {video_title}"
             )
 
-        result = _analyze_channel(api_key, channel, update_video_progress)
+        result, comments = _analyze_channel(
+            api_key, channel, update_video_progress
+        )
         results.append(result)
+        if channel_index:
+            peer_comments.extend(comments)
         selected_video_count += len(result["videos"])
         progress.progress((channel_index + 1) / len(channels))
 
@@ -220,19 +208,21 @@ def _run_analysis(api_key, channels):
         f"Analysis complete: {len(channels)} channels and "
         f"{selected_video_count} selected videos."
     )
-    return results
+    return {
+        "channels": results,
+        "peerInsights": summarize_comments(peer_comments),
+    }
 
 
 st.set_page_config(
     page_title="YouTube Audience Insights",
-    page_icon="📺",
     layout="wide",
 )
 
 st.title("YouTube Audience Insights")
 st.caption(
-    "Explore public comment themes, audience questions, recurring requests, "
-    "and timestamp mentions across your channel and peer channels."
+    "Enter your channel once. The app will find peer channels, analyze both "
+    "audiences, and show the evidence behind its takeaways."
 )
 
 api_key = _api_key()
@@ -246,25 +236,25 @@ if not api_key:
 with st.form("channel-lookup"):
     channel_input = st.text_input(
         "Your YouTube channel",
-        placeholder="Channel name, @handle, or URL",
+        placeholder="Channel name, @handle, or channel URL",
     )
-    lookup_submitted = st.form_submit_button("Find channel and peers")
+    lookup_submitted = st.form_submit_button("Go", type="primary")
 
 if lookup_submitted:
-    st.session_state.pop("primary_channel", None)
-    st.session_state.pop("suggested_peers", None)
-    st.session_state.pop("analysis_results", None)
+    for key in ("primary_channel", "suggested_peers", "analysis_results"):
+        st.session_state.pop(key, None)
     try:
         lookup_kind, identifier = parse_channel_lookup(channel_input)
         primary = get_channel(api_key, identifier, lookup_kind)
         if not primary:
             st.error("No matching YouTube channel was found.")
         else:
+            peers = suggest_peers(api_key, primary, MAX_PEERS)
             st.session_state["primary_channel"] = primary
-            st.session_state["suggested_peers"] = suggest_peers(
-                api_key, primary, MAX_PEERS
+            st.session_state["suggested_peers"] = peers
+            st.session_state["analysis_results"] = _run_analysis(
+                api_key, [primary, *peers]
             )
-            st.success(f"Found {primary['title']}. Review the peer suggestions below.")
     except ValueError as error:
         st.error(str(error))
     except YouTubeApiError as error:
@@ -272,101 +262,56 @@ if lookup_submitted:
 
 primary_channel = st.session_state.get("primary_channel")
 suggested_peers = st.session_state.get("suggested_peers", [])
+analysis_results = st.session_state.get("analysis_results")
 
 if primary_channel:
-    if primary_channel.get("thumbnail"):
-        st.image(primary_channel["thumbnail"], width=100)
-    st.markdown(
-        f"**{primary_channel['title']}** · "
-        f"{(primary_channel.get('subscriberCount') or 0):,} subscribers · "
-        f"{primary_channel['videoCount']:,} videos"
-    )
-    st.markdown("### Choose up to five peer channels")
-    if not suggested_peers:
-        st.info("No peer suggestions were found. You can add channels manually.")
+    _render_channel_identity(primary_channel)
+    _render_peer_suggestions(suggested_peers)
 
-    peers_by_id = {peer["channelId"]: peer for peer in suggested_peers}
-    peer_ids = list(peers_by_id)
-    selected_peer_ids = st.multiselect(
-        "Suggested peers",
-        options=peer_ids,
-        default=peer_ids[:MAX_PEERS],
-        format_func=lambda channel_id: (
-            f"{peers_by_id[channel_id]['title']} "
-            f"({peers_by_id[channel_id]['score']}% match)"
-        ),
-    )
-    manual_peer_text = st.text_area(
-        "Add other channels (one channel name, @handle, or URL per line)",
-        height=90,
-    )
-
-    if st.button("Analyze selected channels", type="primary"):
-        st.session_state.pop("analysis_results", None)
-        manual_values = [
-            line.strip() for line in manual_peer_text.splitlines() if line.strip()
-        ]
-        channels = [primary_channel]
-        channels.extend(peers_by_id[channel_id] for channel_id in selected_peer_ids)
-        seen = {channel["channelId"] for channel in channels}
-        try:
-            too_many_peers = False
-            for value in manual_values:
-                kind, identifier = parse_channel_lookup(value)
-                peer = get_channel(api_key, identifier, kind)
-                if not peer:
-                    st.warning(f"Could not find peer channel: {value}")
-                elif peer["channelId"] not in seen:
-                    if len(channels) >= MAX_PEERS + 1:
-                        st.error("Choose no more than five distinct peer channels.")
-                        too_many_peers = True
-                        break
-                    seen.add(peer["channelId"])
-                    channels.append(peer)
-            if not too_many_peers:
-                st.session_state["analysis_results"] = _run_analysis(
-                    api_key, channels
-                )
-        except (ValueError, YouTubeApiError) as error:
-            st.error(str(error))
-
-analysis_results = st.session_state.get("analysis_results")
 if analysis_results:
+    channels = analysis_results["channels"]
+    primary_result = channels[0]
+    peer_results = channels[1:]
     st.divider()
-    overview_tab, peers_tab, videos_tab = st.tabs(
-        ["Audience overview", "Peer comparison", "Video details"]
-    )
-    with overview_tab:
-        _render_channel_summary(analysis_results[0])
 
-    with peers_tab:
-        if len(analysis_results) == 1:
-            st.info("Add peers and run the analysis to compare channels.")
-        else:
-            rows = []
-            for result in analysis_results:
-                insights = result["commentInsights"]
-                rows.append({
-                    "Channel": result["channel"]["title"],
-                    "Comments sampled": insights["commentCount"],
-                    "Praise signals": _signal_count(insights, "praise")["sharePercent"],
-                    "Concern signals": _signal_count(insights, "concerns")["sharePercent"],
-                    "Request signals": _signal_count(insights, "requests")["sharePercent"],
-                })
-            st.dataframe(rows, use_container_width=True, hide_index=True)
-            for result in analysis_results[1:]:
-                with st.expander(result["channel"]["title"]):
-                    _render_channel_summary(result)
-
-    with videos_tab:
-        for result in analysis_results:
-            st.subheader(result["channel"]["title"])
-            for video in result["videos"]:
-                _render_video(video)
-
+    st.subheader("1. Your channel comments", anchor=False)
+    _render_audience_readout(primary_result["commentInsights"])
     st.caption(
-        "The first version samples up to 100 top-level comments per video; replies "
-        "are not included. Phrase-based signals are heuristic, primarily English, "
-        "and can overlap. Timestamp results only reflect explicit timecodes in "
-        "comments. Examples are provided so you can judge each inference."
+        f"Based on {primary_result['commentInsights']['commentCount']:,} "
+        f"sampled comments across {len(primary_result['videos'])} videos."
     )
+
+    st.subheader("2. Peer-channel comments", anchor=False)
+    if peer_results:
+        peer_insights = analysis_results["peerInsights"]
+        st.caption(
+            f"Combined view across {len(peer_results)} peer channels and "
+            f"{peer_insights['commentCount']:,} sampled comments."
+        )
+        _render_audience_readout(peer_insights)
+    else:
+        st.info("No peer comments were available to compare.")
+
+    with st.expander("How we reached these conclusions: evidence and details"):
+        st.markdown(
+            "- For each channel, the app selects up to five newest videos and "
+            "five best-performing videos. Duplicates are counted once.\n"
+            "- Best-performing videos are ranked using views relative to "
+            "subscribers (55%) and view velocity (45%).\n"
+            "- Up to 100 top-level comments per selected video are sampled; "
+            "replies and additional comment pages are not included.\n"
+            "- Peer matching considers topic overlap, subscriber scale, stated "
+            "language, and stated country. Country is only a weak proxy for region.\n"
+            "- Comment signals are rule-based, primarily English, and categories "
+            "can overlap. They are directional indicators, not an AI-generated "
+            "or representative survey."
+        )
+        for result in channels:
+            channel = result["channel"]
+            st.subheader(channel["title"], anchor=False)
+            st.caption(
+                f"{result['commentInsights']['commentCount']:,} comments "
+                f"sampled; scanned {result['videoCountScanned']:,} public videos."
+            )
+            for video in result["videos"]:
+                _render_video_details(video)

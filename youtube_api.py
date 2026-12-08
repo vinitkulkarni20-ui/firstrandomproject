@@ -1,6 +1,6 @@
 import html
 import re
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import httpx
 
@@ -55,6 +55,7 @@ def _channel_from_item(item):
     subscriber_count = statistics.get("subscriberCount")
     return {
         "channelId": item.get("id", ""),
+        "url": f"https://www.youtube.com/channel/{item.get('id', '')}",
         "title": snippet.get("title", "Unknown channel"),
         "description": snippet.get("description", ""),
         "subscriberCount": int(subscriber_count) if subscriber_count else None,
@@ -78,7 +79,7 @@ def parse_channel_lookup(raw):
     if raw.startswith("UC") and len(raw) >= 20:
         return "id", raw
 
-    if re.match(r"^(www\.)?youtube\.com/", raw, re.I):
+    if re.match(r"^(www\.|m\.)?youtube\.com/", raw, re.I):
         raw = "https://" + raw
 
     value = raw
@@ -89,6 +90,11 @@ def parse_channel_lookup(raw):
         ):
             raise ValueError("Enter a YouTube channel URL.")
         segments = [unquote(part) for part in parsed.path.split("/") if part]
+        if segments and segments[0] == "results":
+            query = parse_qs(parsed.query).get("search_query", [""])[0].strip()
+            if not query:
+                raise ValueError("The YouTube search URL does not include a search term.")
+            return "search", query
         if segments and segments[0] == "channel" and len(segments) > 1:
             return "id", segments[1]
         if segments and segments[0].startswith("@"):
@@ -96,7 +102,9 @@ def parse_channel_lookup(raw):
         if segments and segments[0] in ("c", "user") and len(segments) > 1:
             value = segments[1]
         else:
-            value = parsed.path.strip("/")
+            raise ValueError(
+                "Use a channel URL, @handle, or channel name—not a video URL."
+            )
 
     if value.startswith("@"):
         return "handle", value[1:]
@@ -108,13 +116,35 @@ def get_channel(api_key, identifier, kind="id"):
         search = _get(api_key, "search", {
             "part": "snippet",
             "type": "channel",
-            "maxResults": 1,
+            "maxResults": 25,
             "q": identifier,
         })
         items = search.get("items", [])
         if not items:
             return None
-        identifier = items[0]["id"]["channelId"]
+        query = re.sub(r"[^a-z0-9]+", "", identifier.casefold())
+
+        def match_score(item):
+            snippet = item.get("snippet", {})
+            title = snippet.get("title", "")
+            normalized_title = re.sub(r"[^a-z0-9]+", "", title.casefold())
+            if query and query == normalized_title:
+                return 100
+            if query and (query in normalized_title or normalized_title in query):
+                return 80
+            query_words = words(identifier)
+            title_words = words(title)
+            description_words = words(snippet.get("description", ""))
+            if not query_words:
+                return 0
+            return round(
+                60 * len(query_words & title_words) / len(query_words)
+                + 10 * len(query_words & description_words) / len(query_words),
+                3,
+            )
+
+        best = max(items, key=match_score)
+        identifier = best["id"]["channelId"]
         kind = "id"
 
     params = {
@@ -127,23 +157,36 @@ def get_channel(api_key, identifier, kind="id"):
 
 
 def _channel_query(channel):
-    combined = channel["title"] + " " + channel.get("description", "")
-    terms = sorted(words(combined), key=lambda word: (-len(word), word))
-    return " ".join(terms[:5]) or channel["title"]
+    title = channel.get("title", "")
+    topics = channel.get("topicCategories", [])[:2]
+    description_terms = sorted(
+        words(channel.get("description", "")) - words(title),
+        key=lambda word: (-len(word), word),
+    )[:4]
+    return " ".join([title, *topics, *description_terms]).strip() or title
 
 
 def suggest_peers(api_key, channel, limit=5):
-    search = _get(api_key, "search", {
-        "part": "snippet",
-        "type": "channel",
-        "maxResults": 25,
-        "q": _channel_query(channel),
-    })
-    ids = list(dict.fromkeys(
-        item.get("id", {}).get("channelId")
-        for item in search.get("items", [])
-        if item.get("id", {}).get("channelId") != channel["channelId"]
+    queries = list(dict.fromkeys(
+        query for query in (_channel_query(channel), channel.get("title", ""))
+        if query
     ))
+    ids = []
+    seen = {channel["channelId"]}
+    for query in queries:
+        search = _get(api_key, "search", {
+            "part": "snippet",
+            "type": "channel",
+            "maxResults": 50,
+            "q": query,
+        })
+        for item in search.get("items", []):
+            channel_id = item.get("id", {}).get("channelId")
+            if channel_id and channel_id not in seen:
+                seen.add(channel_id)
+                ids.append(channel_id)
+        if len(ids) >= limit:
+            break
     if not ids:
         return []
 

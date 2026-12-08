@@ -1,6 +1,11 @@
 import unittest
 
-from analysis import peer_match, rank_video_sets, summarize_comments
+from analysis import (
+    comment_takeaways,
+    peer_match,
+    rank_video_sets,
+    summarize_comments,
+)
 
 
 class AnalysisTests(unittest.TestCase):
@@ -66,8 +71,18 @@ class AnalysisTests(unittest.TestCase):
             if theme["theme"] == "beginner recipe"
         )
         self.assertEqual(request_theme["commentCount"], 2)
-        self.assertEqual(request_theme["sharePercent"], 67)
+        self.assertEqual(request_theme["sharePercent"], 66.7)
         self.assertEqual(len(request_theme["examples"]), 2)
+
+    def test_comment_takeaways_state_the_strongest_pattern_plainly(self):
+        summary = summarize_comments([
+            {"text": "Could you make a beginner recipe next?"},
+            {"text": "Please make a beginner recipe with lentils."},
+            {"text": "Why use red lentils instead of green lentils?"},
+        ])
+        takeaways = comment_takeaways(summary)
+        self.assertIn("strongest detectable signal is requests", takeaways[0])
+        self.assertTrue(any("beginner recipe" in takeaway for takeaway in takeaways))
 
     def test_comment_can_register_as_both_question_and_request(self):
         summary = summarize_comments([

@@ -4,14 +4,15 @@ A Streamlit dashboard for comparing public comment signals on a YouTube channel 
 
 ## What it does
 
-- Accepts a channel name, `@handle`, or YouTube channel URL.
-- Suggests up to five peers using topic overlap, subscriber scale, stated language, and stated country. Country is only a weak proxy for region; public channel data does not reliably reveal audience geography.
-- Lets you select suggested peers or add channels yourself.
+- Accepts a channel name, `@handle`, channel URL, or YouTube search-results URL.
+- Automatically selects up to five peers using topic overlap, subscriber scale, stated language, and stated country. Country is only a weak proxy for region; public channel data does not reliably reveal audience geography.
+- Shows peer links, subscriber counts, and match signals before the analysis.
 - Scans each selected channel's upload history and chooses its five newest videos plus five best-performing videos. Best-performing is a per-channel ranking that combines views relative to subscribers (55%) and view velocity (45%). Videos appearing in both groups are shown once.
 - Fetches up to 100 top-level comments per selected video, ordered by relevance. Replies and additional comment pages are not included in this first version.
-- Summarizes recurring themes, English-language praise/concern/question/request signals, and explicit video timestamps mentioned in comments. Repeated questions and requests are surfaced as possible follow-up video ideas, with counts and example comments.
+- Presents separate plain-language takeaways for your channel and the combined peer audience, followed by evidence, per-video details, and selection methodology.
+- Summarizes recurring themes, English-language praise/concern/question/request signals, and explicit video timestamps mentioned in comments.
 
-The analysis is heuristic, not a representative survey or definitive sentiment model. Categories can overlap; English phrase rules may miss or misclassify other languages. Timestamp links are shown only when a comment contains an explicit timecode. Review example comments before acting on a suggested theme or idea.
+The analysis is rule-based, not an LLM-generated summary, representative survey, or definitive sentiment model. Categories can overlap; English phrase rules may miss or misclassify other languages. Timestamp links are shown only when a comment contains an explicit timecode. Review example comments before acting on a suggested theme or idea.
 
 ## Run locally (optional)
 
@@ -51,4 +52,4 @@ python -m unittest
 
 ## API usage
 
-YouTube API quota applies. A request returns at most 100 top-level comments; this app currently makes one request per selected video. Larger channel histories require scanning more video metadata to find best-performing videos. Streamlit Cloud hosting may have limits or costs separate from YouTube API quota.
+YouTube API quota applies. A request returns at most 100 top-level comments; this app currently makes one request per selected video. Peer discovery can make a second channel-search request when the first query returns fewer than five candidates. Larger channel histories require scanning more video metadata to find best-performing videos. Streamlit Cloud hosting may have limits or costs separate from YouTube API quota.
