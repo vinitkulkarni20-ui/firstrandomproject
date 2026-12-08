@@ -7,6 +7,7 @@ A Streamlit dashboard for comparing public comment signals on a YouTube channel 
 - Accepts a channel name, `@handle`, channel URL, or YouTube search-results URL.
 - Automatically selects up to five peers using topic overlap, subscriber scale, stated language, and stated country. Country is only a weak proxy for region; public channel data does not reliably reveal audience geography.
 - Shows peer links, subscriber counts, and match signals before the analysis.
+- Reports channels with unavailable uploads playlists and continues analyzing the remaining channels.
 - Scans each selected channel's upload history and chooses its five newest videos plus five best-performing videos. Best-performing is a per-channel ranking that combines views relative to subscribers (55%) and view velocity (45%). Videos appearing in both groups are shown once.
 - Fetches up to 100 top-level comments per selected video, ordered by relevance. Replies and additional comment pages are not included in this first version.
 - Presents separate plain-language takeaways for your channel and the combined peer audience, followed by evidence, per-video details, and selection methodology.

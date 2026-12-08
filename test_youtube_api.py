@@ -1,7 +1,12 @@
 import unittest
 from unittest.mock import patch
 
-from youtube_api import get_channel, parse_channel_lookup
+from youtube_api import (
+    YouTubeApiError,
+    get_channel,
+    parse_channel_lookup,
+    selected_videos,
+)
 
 
 class YouTubeApiTests(unittest.TestCase):
@@ -39,6 +44,45 @@ class YouTubeApiTests(unittest.TestCase):
 
         self.assertEqual(channel["channelId"], "right-id")
         self.assertEqual(channel["url"], "https://www.youtube.com/channel/right-id")
+
+    @patch("youtube_api.list_channel_videos")
+    def test_absent_upload_playlist_is_reported_without_request(self, list_videos):
+        videos, selected, status = selected_videos(
+            "api-key", {"subscriberCount": 1000}
+        )
+
+        self.assertEqual(videos, [])
+        self.assertEqual(selected, [])
+        self.assertIn("uploads playlist", status)
+        list_videos.assert_not_called()
+
+    @patch("youtube_api.list_channel_videos")
+    def test_missing_uploads_playlist_is_reported_without_stopping(self, list_videos):
+        list_videos.side_effect = YouTubeApiError(
+            404, "playlistNotFound", "Playlist could not be found."
+        )
+
+        videos, selected, status = selected_videos(
+            "api-key",
+            {"subscriberCount": 1000, "uploadsPlaylistId": "UUexample"},
+        )
+
+        self.assertEqual(videos, [])
+        self.assertEqual(selected, [])
+        self.assertIn("playlistNotFound", status)
+
+    @patch("youtube_api.list_channel_videos")
+    def test_selected_videos_still_raises_other_api_errors(self, list_videos):
+        error = YouTubeApiError(403, "quotaExceeded", "Quota exceeded.")
+        list_videos.side_effect = error
+
+        with self.assertRaises(YouTubeApiError) as raised:
+            selected_videos(
+                "api-key",
+                {"subscriberCount": 1000, "uploadsPlaylistId": "UUexample"},
+            )
+
+        self.assertIs(raised.exception, error)
 
 
 if __name__ == "__main__":

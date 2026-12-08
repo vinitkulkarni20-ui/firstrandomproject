@@ -252,8 +252,24 @@ def list_channel_videos(api_key, channel):
 
 
 def selected_videos(api_key, channel):
-    videos = list_channel_videos(api_key, channel)
-    return videos, rank_video_sets(videos, channel.get("subscriberCount"))
+    if not channel.get("uploadsPlaylistId"):
+        return (
+            [],
+            [],
+            "YouTube did not provide an uploads playlist for this channel. "
+            "Its videos and comments were skipped.",
+        )
+    try:
+        videos = list_channel_videos(api_key, channel)
+    except YouTubeApiError as error:
+        if error.reason != "playlistNotFound":
+            raise
+        message = (
+            "The YouTube API could not find this channel's uploads playlist "
+            "(playlistNotFound). Its videos and comments were skipped."
+        )
+        return [], [], message
+    return videos, rank_video_sets(videos, channel.get("subscriberCount")), None
 
 
 def top_level_comments(api_key, video_id):

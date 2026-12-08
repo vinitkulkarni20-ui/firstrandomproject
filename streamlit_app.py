@@ -28,7 +28,7 @@ def _api_key():
 
 
 def _analyze_channel(api_key, channel, progress_callback):
-    all_videos, selected = selected_videos(api_key, channel)
+    all_videos, selected, channel_status = selected_videos(api_key, channel)
     all_comments = []
     video_results = []
 
@@ -58,6 +58,7 @@ def _analyze_channel(api_key, channel, progress_callback):
             if key not in ("description", "uploadsPlaylistId")
         },
         "videoCountScanned": len(all_videos),
+        "channelStatus": channel_status,
         "videos": video_results,
         "commentInsights": summarize_comments(all_comments),
     }
@@ -210,6 +211,14 @@ def _render_channel_identity(channel):
     )
 
 
+def _render_channel_status(result):
+    status = result.get("channelStatus")
+    if status:
+        st.warning(
+            f"{result['channel']['title']}: {status}"
+        )
+
+
 def _render_video_details(video):
     st.markdown(f"**{video['title']}**")
     st.markdown(
@@ -342,6 +351,7 @@ if analysis_results:
     st.divider()
 
     st.subheader("1. Your channel comments", anchor=False)
+    _render_channel_status(primary_result)
     _render_audience_readout(primary_result["commentInsights"])
     st.caption(
         f"Based on {primary_result['commentInsights']['commentCount']:,} "
@@ -351,8 +361,14 @@ if analysis_results:
     st.subheader("2. Peer-channel comments", anchor=False)
     if peer_results:
         peer_insights = analysis_results["peerInsights"]
+        for result in peer_results:
+            _render_channel_status(result)
+        analyzed_peer_count = sum(
+            not result.get("channelStatus") for result in peer_results
+        )
         st.caption(
-            f"Combined view across {len(peer_results)} peer channels and "
+            f"Combined view across {analyzed_peer_count} analyzed peer channels "
+            f"({len(peer_results)} selected) and "
             f"{peer_insights['commentCount']:,} sampled comments."
         )
         _render_audience_readout(peer_insights)
@@ -376,6 +392,7 @@ if analysis_results:
         for result in channels:
             channel = result["channel"]
             st.subheader(channel["title"], anchor=False)
+            _render_channel_status(result)
             st.caption(
                 f"{result['commentInsights']['commentCount']:,} comments "
                 f"sampled; scanned {result['videoCountScanned']:,} public videos."
