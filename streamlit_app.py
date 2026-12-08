@@ -286,7 +286,7 @@ st.set_page_config(
     layout="wide",
 )
 
-st.title("YouTube Audience Insights")
+st.title("YouTube Audience Insights", anchor=False)
 st.caption(
     "Enter your channel once. The app will find peer channels, analyze both "
     "audiences, and show the evidence behind its takeaways."
