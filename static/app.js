@@ -71,11 +71,26 @@ lookupForm.addEventListener("submit", async (event) => {
 function renderInsights(insights) {
   const signals = insights.signals.length
     ? insights.signals.map((signal) => `
-      <div class="signal"><b>${formatNumber(signal.count)}</b><span>${escapeHtml(signal.category)}</span>
+      <div class="signal"><b>${formatNumber(signal.count)}</b><span>${escapeHtml(signal.category)} · ${signal.sharePercent}%</span>
       ${signal.examples.length ? `<p class="examples">“${escapeHtml(signal.examples[0])}”</p>` : ""}</div>`).join("")
     : `<p class="muted">No comments were available to summarize.</p>`;
   const terms = insights.commonTerms.map((item) => `${escapeHtml(item.term)} (${formatNumber(item.count)})`).join(" · ");
-  return `<div class="signal-grid">${signals}</div>${terms ? `<p class="muted">Frequent terms: ${terms}</p>` : ""}`;
+  const themes = renderThemeList("Recurring themes", insights.themes);
+  const requests = renderThemeList("Repeated audience requests", insights.requestThemes);
+  const questions = renderThemeList("Repeated questions", insights.questionThemes);
+  const concerns = renderThemeList("Repeated concerns", insights.concernThemes);
+  return `<p class="muted">Pattern categories can overlap; examples are sampled comments, not verified conclusions.</p>
+    <div class="signal-grid">${signals}</div>${themes}${requests}${questions}${concerns}
+    ${terms ? `<p class="muted">Frequent terms: ${terms}</p>` : ""}`;
+}
+
+function renderThemeList(title, themes) {
+  if (!themes.length) return "";
+  return `<section class="theme-section"><h4>${escapeHtml(title)}</h4><ul class="theme-list">
+    ${themes.map((item) => `<li><strong>${escapeHtml(item.theme)}</strong>
+      <span>${formatNumber(item.commentCount)} comments · ${item.sharePercent}%</span>
+      ${item.examples.length ? `<p class="examples">“${escapeHtml(item.examples[0])}”</p>` : ""}</li>`).join("")}
+    </ul></section>`;
 }
 
 function renderResults(channels) {

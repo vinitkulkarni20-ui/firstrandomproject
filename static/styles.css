@@ -44,6 +44,13 @@ button:disabled { cursor: wait; opacity: .65; }
 .signal { background: var(--wash); border-radius: 10px; padding: 12px; }
 .signal b { display: block; font-size: 1.25rem; text-transform: capitalize; }
 .signal span { color: var(--muted); font-size: .85rem; }
+.theme-section { margin: 14px 0; }
+.theme-section h4 { margin: 0 0 8px; }
+.theme-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.theme-list li { background: var(--wash); border-radius: 9px; padding: 10px 12px; }
+.theme-list li strong { margin-right: 8px; text-transform: capitalize; }
+.theme-list li > span { color: var(--muted); font-size: .82rem; }
+.theme-list .examples { margin-top: 5px; }
 .video { border-top: 1px solid var(--line); display: grid; gap: 12px; grid-template-columns: 140px 1fr; padding: 14px 0; }
 .video img { aspect-ratio: 16 / 9; border-radius: 8px; object-fit: cover; width: 100%; }
 .video h3 { font-size: 1rem; }
