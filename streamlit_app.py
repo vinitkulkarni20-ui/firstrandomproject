@@ -3,7 +3,7 @@ import os
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
-from analysis import comment_takeaways, summarize_comments
+from analysis import summarize_comments
 from youtube_api import (
     YouTubeApiError,
     get_channel,
@@ -72,6 +72,73 @@ def _signal_count(insights, category):
     )
 
 
+def _comment_takeaways(insights):
+    total = insights["commentCount"]
+    if not total:
+        return ["No comments were available to analyze."]
+
+    labels = {
+        "praise": "praise",
+        "concerns": "concerns",
+        "requests": "requests",
+        "questions": "questions",
+    }
+    counts = {
+        signal["category"]: signal["count"]
+        for signal in insights["signals"]
+    }
+    recognized = [
+        (category, counts.get(category, 0))
+        for category in labels
+        if counts.get(category, 0)
+    ]
+    if not recognized:
+        takeaways = [
+            "No clear praise, concern, request, or question pattern was "
+            "recognized in this sample."
+        ]
+    else:
+        category, count = max(recognized, key=lambda item: item[1])
+        share = count / total * 100
+        if share >= 5:
+            lead = (
+                f"The strongest detectable signal is {labels[category]}: "
+                f"{count:,} comments ({share:.1f}% of the sample)."
+            )
+        else:
+            lead = (
+                "No single recognizable response pattern dominates. "
+                f"The most common detected signal is {labels[category]} "
+                f"in {count:,} comments ({share:.1f}%)."
+            )
+        takeaways = [lead]
+
+    recurring = insights["themes"][:3]
+    if recurring:
+        phrases = ", ".join(
+            f'"{theme["theme"]}" ({theme["commentCount"]:,}, '
+            f"{theme['sharePercent']:.1f}%)"
+            for theme in recurring
+        )
+        takeaways.append("Repeated topic phrases in the sample: " + phrases + ".")
+
+    for signal_category, category_label, key in (
+        ("requests", "request", "requestThemes"),
+        ("questions", "question", "questionThemes"),
+        ("concerns", "concern", "concernThemes"),
+        ("praise", "praise", "praiseThemes"),
+    ):
+        themes = insights[key]
+        if counts.get(signal_category, 0) >= 2 and themes:
+            theme = themes[0]
+            takeaways.append(
+                f'A repeated {category_label} topic is "{theme["theme"]}" '
+                f"({theme['commentCount']:,} comments)."
+            )
+
+    return takeaways
+
+
 def _render_signal_metrics(insights):
     columns = st.columns(4)
     for column, category, label in zip(
@@ -89,7 +156,7 @@ def _render_signal_metrics(insights):
 
 def _render_audience_readout(insights):
     st.markdown("#### What the comments appear to be saying")
-    takeaways = comment_takeaways(insights)
+    takeaways = _comment_takeaways(insights)
     st.info(takeaways[0])
     for takeaway in takeaways[1:]:
         st.markdown(f"- {takeaway}")
