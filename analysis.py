@@ -42,6 +42,10 @@ SIGNAL_PATTERNS = {
     ),
 }
 
+TIMESTAMP_PATTERN = re.compile(
+    r"(?<!\d)(?:(\d{1,2}):([0-5]\d):([0-5]\d)|(\d{1,3}):([0-5]\d))(?!\d)"
+)
+
 
 def _tokens(text):
     return re.findall(r"[^\W_]+(?:['’][^\W_]+)?", (text or "").lower(), re.UNICODE)
@@ -188,6 +192,42 @@ def _extract_themes(comments, total_comments):
     ]
 
 
+def _comment_timestamps(comments):
+    mentions = defaultdict(lambda: {"commentCount": 0, "examples": []})
+    for comment in comments:
+        text = comment.get("text", "")
+        seconds_in_comment = set()
+        for match in TIMESTAMP_PATTERN.finditer(text):
+            if match.group(1) is not None:
+                hours, minutes, seconds = map(int, match.groups()[:3])
+                value = hours * 3600 + minutes * 60 + seconds
+            else:
+                minutes, seconds = map(int, match.groups()[3:])
+                value = minutes * 60 + seconds
+            seconds_in_comment.add(value)
+
+        for value in seconds_in_comment:
+            item = mentions[value]
+            item["commentCount"] += 1
+            if len(item["examples"]) < 2:
+                item["examples"].append(text[:240])
+
+    return [
+        {
+            "seconds": seconds,
+            "timestamp": (
+                f"{seconds // 3600}:{(seconds % 3600) // 60:02d}:{seconds % 60:02d}"
+                if seconds >= 3600
+                else f"{seconds // 60}:{seconds % 60:02d}"
+            ),
+            **item,
+        }
+        for seconds, item in sorted(
+            mentions.items(), key=lambda row: (-row[1]["commentCount"], row[0])
+        )
+    ]
+
+
 def rank_video_sets(videos, subscriber_count, count=5):
     newest = sorted(
         videos, key=lambda video: _timestamp(video.get("publishedAt")), reverse=True
@@ -275,7 +315,11 @@ def summarize_comments(comments):
         "questionThemes": _extract_themes(
             comments_by_category["questions"], len(comments)
         ),
+        "praiseThemes": _extract_themes(
+            comments_by_category["praise"], len(comments)
+        ),
         "concernThemes": _extract_themes(
             comments_by_category["concerns"], len(comments)
         ),
+        "timestampMentions": _comment_timestamps(comments),
     }

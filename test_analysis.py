@@ -77,6 +77,17 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(counts["requests"], 1)
         self.assertEqual(counts["questions"], 1)
 
+    def test_timestamp_mentions_are_deduplicated_per_comment_and_sorted(self):
+        summary = summarize_comments([
+            {"text": "The explanation at 1:23 was useful; see 1:23 again."},
+            {"text": "Could you revisit 1:23 and 1:02:30?"},
+        ])
+        mentions = {item["timestamp"]: item for item in summary["timestampMentions"]}
+        self.assertEqual(mentions["1:23"]["commentCount"], 2)
+        self.assertEqual(mentions["1:23"]["seconds"], 83)
+        self.assertEqual(mentions["1:02:30"]["seconds"], 3750)
+        self.assertEqual(len(mentions["1:23"]["examples"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

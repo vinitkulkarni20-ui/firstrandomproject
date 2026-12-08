@@ -1,37 +1,47 @@
-# YouTube Comment Insights
+# YouTube Audience Insights
 
-A local MVP for comparing public comment signals on a YouTube channel and a creator-approved set of similar channels.
+A Streamlit dashboard for comparing public comment signals on a YouTube channel and up to five creator-approved peer channels.
 
 ## What it does
 
 - Accepts a channel name, `@handle`, or YouTube channel URL.
-- Suggests up to five peers and explains the match using topic overlap, subscriber scale, stated language, and stated country. Public data does not reliably reveal a channel's audience geography; country is only a weak proxy.
+- Suggests up to five peers using topic overlap, subscriber scale, stated language, and stated country. Country is only a weak proxy for region; public channel data does not reliably reveal audience geography.
 - Lets you select suggested peers or add channels yourself.
-- Scans each selected channel's public uploads and selects five newest videos plus five best-performing videos. “Best” is a per-channel ranking that combines views relative to subscribers (55%) and view velocity (45%). Videos appearing in both groups are shown once.
-- Fetches up to 100 top-level comments per selected video and summarizes common terms, recurring phrases, questions, requests, praise, concerns, and example comments using transparent lexical rules. Repeated request, question, and concern phrases are shown with comment counts and examples.
+- Scans each selected channel's upload history and chooses its five newest videos plus five best-performing videos. Best-performing is a per-channel ranking that combines views relative to subscribers (55%) and view velocity (45%). Videos appearing in both groups are shown once.
+- Fetches up to 100 top-level comments per selected video, ordered by relevance. Replies and additional comment pages are not included in this first version.
+- Summarizes recurring themes, English-language praise/concern/question/request signals, and explicit video timestamps mentioned in comments. Repeated questions and requests are surfaced as possible follow-up video ideas, with counts and example comments.
 
-This is a directional aid, not a representative survey or an AI-generated understanding of every comment. Signal categories use English-language phrase patterns, can overlap, and should not be read as sentiment or intent detection for other languages. Theme extraction uses recurring words and phrases, so it can miss paraphrases and context; inspect examples before acting on a theme. Replies are not included. Videos with disabled or unavailable comments are marked. The app scans the channel's full uploads playlist to find best-performing videos, so large channels can take longer and use more API quota.
+The analysis is heuristic, not a representative survey or definitive sentiment model. Categories can overlap; English phrase rules may miss or misclassify other languages. Timestamp links are shown only when a comment contains an explicit timecode. Review example comments before acting on a suggested theme or idea.
 
-## Requirements
+## Run locally (optional)
 
-- Python 3.10+
-- A Google Cloud project with **YouTube Data API v3** enabled and an API key
-
-Keep the API key private. Do not commit it, put it in browser code, or share it in screenshots.
-
-## Run locally (Windows PowerShell)
-
-From this folder:
+Local development requires Python 3.10+:
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 $env:YOUTUBE_API_KEY = "YOUR_API_KEY"
-uvicorn app:app --reload
+streamlit run streamlit_app.py
 ```
 
-Open <http://127.0.0.1:8000>. The API key is read from the server environment and is not saved by the app.
+Alternatively, create `.streamlit\secrets.toml` using `.streamlit\secrets.toml.example`. Do not commit the real secrets file.
+
+## Deploy without installing Python locally
+
+Streamlit Community Cloud runs the app remotely:
+
+1. Sign in to [Streamlit Community Cloud](https://share.streamlit.io/) with the GitHub account that can access this repository.
+2. Deploy `streamlit_app.py` from `vinitkulkarni20-ui/firstrandomproject`.
+3. In the deployment's **Advanced settings → Secrets**, add:
+
+   ```toml
+   YOUTUBE_API_KEY = "your-key"
+   ```
+
+4. After deployment, set the app's sharing to **Only specific people can view this app** and keep the viewer list private.
+
+The repository is currently public, so its source code remains visible even if the Streamlit app is private. The API key must only be entered in Streamlit's secrets settings, never committed to GitHub or embedded in the UI. Restrict the key to YouTube Data API v3.
 
 ## Tests
 
@@ -39,10 +49,6 @@ Open <http://127.0.0.1:8000>. The API key is read from the server environment an
 python -m unittest
 ```
 
-## Using it on another device
+## API usage
 
-GitHub stores the source code, not the running app or your API key. To access the project elsewhere, create a private GitHub repository and push this folder using Git after installing Git and signing in. On the other device, clone that repository. Set `YOUTUBE_API_KEY` separately on each device. To use the app remotely without running it on your own computer, deploy the server to a hosting provider and configure the API key as a server-side secret.
-
-## API usage notes
-
-YouTube API quota applies. Scanning many years of uploads and sampling comments for every selected video can take time. Peer suggestions are generated from YouTube's public channel search results, so review them before analysis.
+YouTube API quota applies. A request returns at most 100 top-level comments; this app currently makes one request per selected video. Larger channel histories require scanning more video metadata to find best-performing videos. Streamlit Cloud hosting may have limits or costs separate from YouTube API quota.
