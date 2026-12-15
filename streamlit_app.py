@@ -126,33 +126,22 @@ def _comment_takeaways(insights):
         )
         takeaways.append("Repeated topic phrases in the sample: " + phrases + ".")
 
-    for signal_category, category_label, key in (
-        ("requests", "request", "requestThemes"),
-        ("questions", "question", "questionThemes"),
-        ("concerns", "concern", "concernThemes"),
-        ("praise", "praise", "praiseThemes"),
+    for signal_category, key in (
+        ("concerns", "concernThemes"),
+        ("praise", "praiseThemes"),
     ):
         themes = insights[key]
         if counts.get(signal_category, 0) >= 2 and themes:
             theme = themes[0]
-            if signal_category == "requests":
-                takeaway = (
-                    f'A possible follow-up topic: "{theme["theme"]}" was '
-                    "requested repeatedly"
-                )
-            elif signal_category == "concerns":
+            if signal_category == "concerns":
                 takeaway = (
                     f'Potential friction to review: "{theme["theme"]}" '
                     "appears in concern-related comments"
                 )
-            elif signal_category == "praise":
+            else:
                 takeaway = (
                     f'A possible strength to build on: viewers praised '
                     f'"{theme["theme"]}"'
-                )
-            else:
-                takeaway = (
-                    f'A recurring audience question is about "{theme["theme"]}"'
                 )
             takeaways.append(
                 f"{takeaway} ({theme['commentCount']:,} comments)."
@@ -208,7 +197,46 @@ def _render_audience_readout(insights):
     st.info(takeaways[0])
     for takeaway in takeaways[1:]:
         st.markdown(f"- {takeaway}")
+    _render_question_request_signals(insights)
     _render_signal_metrics(insights)
+
+
+def _render_question_request_signals(insights):
+    for category, label, themes_key, action in (
+        (
+            "requests",
+            "What viewers are requesting",
+            "requestThemes",
+            "A follow-up video or segment could address these requests.",
+        ),
+        (
+            "questions",
+            "What viewers are asking",
+            "questionThemes",
+            "These recurring questions may point to details worth clarifying.",
+        ),
+    ):
+        signal = _signal_count(insights, category)
+        if not signal["count"]:
+            continue
+
+        st.markdown(f"**{label}**")
+        themes = insights[themes_key][:3]
+        if themes:
+            topic_summary = "; ".join(
+                f'"{theme["theme"]}" ({theme["commentCount"]} comments)'
+                for theme in themes
+            )
+            st.markdown(f"Recurring topics: {topic_summary}.")
+            st.caption(action)
+        else:
+            st.caption(
+                "No repeated topic phrase was clear enough to summarize; "
+                "examples below show the actual wording."
+            )
+
+        for example in signal["examples"][:2]:
+            st.text("Example comment: " + example)
 
 
 def _render_theme_section(title, themes):
@@ -240,7 +268,7 @@ def _format_duration(seconds):
 
 
 def _render_peer_suggestions(peers, peer_results):
-    st.subheader("Automatically selected peer channels", anchor=False)
+    st.subheader("Top selected peer channels", anchor=False)
     if not peers:
         st.info(
             "No suitable peer channels were found. The analysis will still "
@@ -256,7 +284,6 @@ def _render_peer_suggestions(peers, peer_results):
         result["channel"]["channelId"]: result for result in peer_results
     }
     for index, peer in enumerate(peers, start=1):
-        reasons = ", ".join(peer["reasons"]) or "overall channel similarity"
         st.markdown(
             f"{index}. [{peer['title']}]({peer['url']}) — "
             f"{_subscriber_label(peer)} · {peer['score']}% similarity"
@@ -279,7 +306,6 @@ def _render_peer_suggestions(peers, peer_results):
                     if recent["durationUnavailableVideos"] else ""
                 )
             )
-        st.caption(f"Why: {reasons}. Similarity is a heuristic score, not a probability.")
     st.caption(
         "Short-form is classified by duration (3 minutes or less); YouTube's "
         "public API does not expose aspect ratio, so this cannot confirm every "
@@ -503,10 +529,12 @@ if analysis_results:
         analyzed_peer_count = sum(
             not result.get("channelStatus") for result in peer_results
         )
+        peer_video_count = sum(len(result["videos"]) for result in peer_results)
         st.caption(
             f"Combined view across {analyzed_peer_count} analyzed peer channels "
             f"({len(peer_results)} selected) and "
-            f"{peer_insights['commentCount']:,} sampled comments."
+            f"{peer_insights['commentCount']:,} sampled comments from "
+            f"{peer_video_count} selected videos (up to 10 per peer)."
         )
         _render_audience_readout(peer_insights)
     else:

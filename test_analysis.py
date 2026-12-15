@@ -106,6 +106,15 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(counts["praise"], 1)
         self.assertTrue(summary["signals"][0]["examples"])
 
+    def test_request_and_question_signals_keep_comment_wording_for_context(self):
+        summary = summarize_comments([
+            {"text": "Could you explain how the repair costs are calculated?"},
+        ])
+        signals = {signal["category"]: signal for signal in summary["signals"]}
+
+        self.assertIn("repair costs", signals["requests"]["examples"][0])
+        self.assertIn("repair costs", signals["questions"]["examples"][0])
+
     def test_filler_phrases_do_not_become_a_recurring_theme(self):
         summary = summarize_comments([
             {"text": "I watched this years ago."},

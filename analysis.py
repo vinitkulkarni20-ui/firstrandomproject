@@ -352,7 +352,10 @@ def summarize_comments(comments):
             category_counts[category] += 1
             comments_by_category[category].append(comment)
             if len(category_examples[category]) < 3:
-                category_examples[category].append(text[:240])
+                example_length = (
+                    500 if category in ("requests", "questions") else 240
+                )
+                category_examples[category].append(text[:example_length])
         term_counts.update(words(text))
 
     return {
