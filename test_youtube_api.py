@@ -6,6 +6,7 @@ from youtube_api import (
     get_channel,
     parse_channel_lookup,
     selected_videos,
+    suggest_peers,
 )
 
 
@@ -44,6 +45,36 @@ class YouTubeApiTests(unittest.TestCase):
 
         self.assertEqual(channel["channelId"], "right-id")
         self.assertEqual(channel["url"], "https://www.youtube.com/channel/right-id")
+
+    @patch("youtube_api._get")
+    def test_suggest_peers_keeps_best_available_channel_below_preferred_score(self, get):
+        get.side_effect = [
+            {"items": [{"id": {"channelId": "small-channel"}}]},
+            {"items": [{
+                "id": "small-channel",
+                "snippet": {
+                    "title": "Space Channel",
+                    "description": "Astronomy updates",
+                },
+                "statistics": {"subscriberCount": "100"},
+                "contentDetails": {},
+                "topicDetails": {},
+            }]},
+            {"items": []},
+        ]
+        primary = {
+            "channelId": "primary",
+            "title": "Cooking",
+            "description": "Recipes and meals",
+            "subscriberCount": 1000000,
+            "topicCategories": [],
+        }
+
+        peers = suggest_peers("api-key", primary)
+
+        self.assertEqual(len(peers), 1)
+        self.assertEqual(peers[0]["channelId"], "small-channel")
+        self.assertLess(peers[0]["score"], 40)
 
     @patch("youtube_api.list_channel_videos")
     def test_absent_upload_playlist_is_reported_without_request(self, list_videos):

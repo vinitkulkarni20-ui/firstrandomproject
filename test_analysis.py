@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from analysis import (
     duration_seconds,
     peer_match,
-    peer_scale_eligible,
     recent_upload_stats,
     rank_video_sets,
     summarize_comments,
@@ -37,13 +36,31 @@ class AnalysisTests(unittest.TestCase):
         self.assertGreater(peer_match(primary, close)["score"],
                            peer_match(primary, distant)["score"])
 
-    def test_peer_scale_excludes_channels_far_outside_subscriber_band(self):
-        primary = {"subscriberCount": 100000}
-        close = {"subscriberCount": 20000}
-        tiny = {"subscriberCount": 10000}
+    def test_peer_scale_affects_ranking_without_excluding_small_channels(self):
+        primary = {
+            "title": "Cooking recipes",
+            "subscriberCount": 100000,
+            "language": "en",
+            "country": "US",
+        }
+        similar_scale = {
+            "title": "Cooking recipes",
+            "subscriberCount": 20000,
+            "language": "en",
+            "country": "US",
+        }
+        much_smaller = {
+            "title": "Cooking recipes",
+            "subscriberCount": 1000,
+            "language": "en",
+            "country": "US",
+        }
 
-        self.assertTrue(peer_scale_eligible(primary, close))
-        self.assertFalse(peer_scale_eligible(primary, tiny))
+        preferred = peer_match(primary, similar_scale)
+        smaller = peer_match(primary, much_smaller)
+
+        self.assertGreater(preferred["score"], smaller["score"])
+        self.assertGreater(smaller["score"], 0)
 
     def test_recent_upload_stats_separates_short_duration_and_averages_long(self):
         now = datetime(2025, 2, 1, tzinfo=timezone.utc)

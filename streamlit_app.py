@@ -172,13 +172,16 @@ def _render_signal_metrics(insights):
         column.metric(
             label,
             f"{signal['count']:,}",
-            f"{signal['sharePercent']:.1f}% of sample",
             help=(
                 f"{signal['count']:,} of {insights['commentCount']:,} sampled "
                 f"comments matched the app's rule for {label.lower()}. "
                 "A comment can match more than one category; this is not a "
                 "percentage of all viewers."
             ),
+        )
+        column.caption(
+            f"{signal['sharePercent']:.1f}% of "
+            f"{insights['commentCount']:,} sampled comments"
         )
     st.caption(
         "Each percentage is the number of sampled comments matching that "
@@ -245,8 +248,9 @@ def _render_peer_suggestions(peers, peer_results):
         )
         return
     st.caption(
-        f"Selected the {len(peers)} strongest matches found; fewer than five "
-        "may be available for some channel topics."
+        f"Showing the {len(peers)} strongest matches found. If fewer than five "
+        "strong matches are available, the app broadens its search and includes "
+        "the best lower-scoring candidates it can find."
     )
     results_by_id = {
         result["channel"]["channelId"]: result for result in peer_results
@@ -516,7 +520,7 @@ if analysis_results:
         ),
     }
     st.download_button(
-        "Download results (JSON)",
+        "Download results",
         data=json.dumps(export_data, ensure_ascii=False, indent=2),
         file_name="youtube-audience-insights.json",
         mime="application/json",
@@ -531,11 +535,12 @@ if analysis_results:
             "- Up to 100 top-level comments per selected video are sampled; "
             "replies and additional comment pages are not included.\n"
             "- Peer matching checks topic overlap, subscriber scale, stated "
-            "language, and stated country. A peer must be within one fifth to "
-            "five times your subscriber count and score at least 40/100. Country "
-            "is only a weak proxy for region. The score weights topic similarity "
-            "(50%), subscriber scale (30%), language (12%), and country (8%); "
-            "it is a ranking aid, not a probability.\n"
+            "language, and stated country. Candidates are ranked by topic "
+            "similarity (50%), subscriber scale (30%), language (12%), and "
+            "country (8%). If fewer than five candidates reach 40/100 after "
+            "the first search, the app broadens its search; any candidates "
+            "found can still be included below that preference. Country is only a "
+            "weak proxy for region. Similarity is a ranking aid, not a probability.\n"
             "- Last-30-day video counts and durations use the same video metadata "
             "retrieved for analysis. Short-form is estimated from runtime at "
             "three minutes or less; aspect ratio is unavailable.\n"

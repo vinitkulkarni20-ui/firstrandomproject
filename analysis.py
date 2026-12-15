@@ -75,15 +75,6 @@ def _relative_subscriber_score(left, right):
     return max(0.0, 1.0 - distance / 2.0)
 
 
-def peer_scale_eligible(primary, candidate):
-    primary_count = primary.get("subscriberCount")
-    candidate_count = candidate.get("subscriberCount")
-    if not primary_count or not candidate_count:
-        return True
-    ratio = candidate_count / primary_count
-    return 0.2 <= ratio <= 5
-
-
 def peer_match(primary, candidate):
     primary_topic_text = " ".join(
         [primary.get("title", "")] + primary.get("topicCategories", [])

@@ -7,7 +7,6 @@ import httpx
 from analysis import (
     duration_seconds,
     peer_match,
-    peer_scale_eligible,
     rank_video_sets,
     words,
 )
@@ -191,8 +190,6 @@ def suggest_peers(api_key, channel, limit=5):
         found = []
         for item in payload.get("items", []):
             candidate = _channel_from_item(item)
-            if not peer_scale_eligible(channel, candidate):
-                continue
             candidate.update(peer_match(channel, candidate))
             found.append(candidate)
         return found
@@ -212,13 +209,15 @@ def suggest_peers(api_key, channel, limit=5):
                 ids.append(channel_id)
                 new_ids.append(channel_id)
         candidates.extend(fetch_candidates(new_ids))
-        viable = [candidate for candidate in candidates if candidate["score"] >= 40]
-        if len(viable) >= limit:
+        preferred = [
+            candidate for candidate in candidates if candidate["score"] >= 40
+        ]
+        if len(candidates) >= limit and len(preferred) >= limit:
             break
     if not ids:
         return []
     candidates.sort(key=lambda item: (item["score"], item["topicOverlap"]), reverse=True)
-    return [candidate for candidate in candidates if candidate["score"] >= 40][:limit]
+    return candidates[:limit]
 
 
 def list_channel_videos(api_key, channel):

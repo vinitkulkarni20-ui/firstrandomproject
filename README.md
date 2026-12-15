@@ -5,7 +5,7 @@ A Streamlit dashboard for comparing public comment signals on a YouTube channel 
 ## What it does
 
 - Accepts a channel name, `@handle`, channel URL, or YouTube search-results URL.
-- Automatically selects up to five peers using channel/topic similarity, subscriber scale, stated language, and stated country. Candidates must be within one fifth to five times the primary channel's subscriber count and score at least 40/100. The score is a heuristic index, not a probability. Country is only a weak proxy for region; public channel data does not reliably reveal audience geography.
+- Automatically ranks up to five peer candidates by channel/topic similarity, subscriber scale, stated language, and stated country. If the first search returns fewer than five strong candidates, it broadens discovery and can include lower-scoring peers rather than dropping them at a fixed cutoff. Similarity is a heuristic index, not a probability. Country is only a weak proxy for region; public channel data does not reliably reveal audience geography.
 - Shows peer links, subscriber counts, match signals, and video-upload/duration statistics for the last 30 days.
 - Reports channels with unavailable uploads playlists and continues analyzing the remaining channels.
 - Scans each selected channel's upload history and chooses its five newest videos plus five best-performing videos. Best-performing is a per-channel ranking that combines views relative to subscribers (55%) and view velocity (45%). Videos appearing in both groups are shown once.
@@ -54,4 +54,4 @@ python -m unittest
 
 ## API usage
 
-YouTube API quota applies. A request returns at most 100 top-level comments; this app currently makes one request per selected video. Peer discovery can make a second channel-search request when the first query returns fewer than five candidates above the quality threshold. Larger channel histories require scanning more video metadata to find best-performing videos. Streamlit Cloud hosting may have limits or costs separate from YouTube API quota.
+YouTube API quota applies. A request returns at most 100 top-level comments; this app currently makes one request per selected video. Peer discovery can make a second channel-search request when the first query returns fewer than five preferred candidates; lower-scoring candidates are still eligible. Larger channel histories require scanning more video metadata to find best-performing videos. Streamlit Cloud hosting may have limits or costs separate from YouTube API quota.
