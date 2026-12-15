@@ -1,7 +1,11 @@
 import unittest
+from datetime import datetime, timezone
 
 from analysis import (
+    duration_seconds,
     peer_match,
+    peer_scale_eligible,
+    recent_upload_stats,
     rank_video_sets,
     summarize_comments,
 )
@@ -33,6 +37,35 @@ class AnalysisTests(unittest.TestCase):
         self.assertGreater(peer_match(primary, close)["score"],
                            peer_match(primary, distant)["score"])
 
+    def test_peer_scale_excludes_channels_far_outside_subscriber_band(self):
+        primary = {"subscriberCount": 100000}
+        close = {"subscriberCount": 20000}
+        tiny = {"subscriberCount": 10000}
+
+        self.assertTrue(peer_scale_eligible(primary, close))
+        self.assertFalse(peer_scale_eligible(primary, tiny))
+
+    def test_recent_upload_stats_separates_short_duration_and_averages_long(self):
+        now = datetime(2025, 2, 1, tzinfo=timezone.utc)
+        videos = [
+            {"publishedAt": "2025-01-20T00:00:00Z", "durationSeconds": 60},
+            {"publishedAt": "2025-01-15T00:00:00Z", "durationSeconds": 600},
+            {"publishedAt": "2025-01-10T00:00:00Z", "durationSeconds": 1200},
+            {"publishedAt": "2024-12-31T00:00:00Z", "durationSeconds": 900},
+        ]
+
+        stats = recent_upload_stats(videos, now=now)
+
+        self.assertEqual(stats["totalVideos"], 3)
+        self.assertEqual(stats["shortFormVideos"], 1)
+        self.assertEqual(stats["standardVideos"], 2)
+        self.assertEqual(stats["averageStandardDurationSeconds"], 900)
+
+    def test_iso_video_durations_support_hours_and_days(self):
+        self.assertEqual(duration_seconds("PT10M"), 600)
+        self.assertEqual(duration_seconds("P1DT1H"), 90000)
+        self.assertIsNone(duration_seconds(""))
+
     def test_video_selection_unions_latest_and_best_without_duplicates(self):
         videos = [
             {"videoId": "old-hit", "publishedAt": "2024-01-01T00:00:00Z",
@@ -55,6 +88,29 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(counts["requests"], 1)
         self.assertEqual(counts["praise"], 1)
         self.assertTrue(summary["signals"][0]["examples"])
+
+    def test_filler_phrases_do_not_become_a_recurring_theme(self):
+        summary = summarize_comments([
+            {"text": "I watched this years ago."},
+            {"text": "This was years ago."},
+            {"text": "I came here years ago."},
+        ])
+
+        self.assertNotIn("years ago", {
+            theme["theme"] for theme in summary["themes"]
+        })
+
+    def test_does_not_work_is_counted_as_a_concern_not_a_theme(self):
+        summary = summarize_comments([
+            {"text": "The setup does not work."},
+            {"text": "This update does not work."},
+        ])
+
+        counts = {signal["category"]: signal["count"] for signal in summary["signals"]}
+        self.assertEqual(counts["concerns"], 2)
+        self.assertNotIn("does not work", {
+            theme["theme"] for theme in summary["themes"]
+        })
 
     def test_comment_themes_connect_repeated_requests_to_examples(self):
         summary = summarize_comments([

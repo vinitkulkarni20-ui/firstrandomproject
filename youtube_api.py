@@ -4,7 +4,13 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import httpx
 
-from analysis import peer_match, rank_video_sets, words
+from analysis import (
+    duration_seconds,
+    peer_match,
+    peer_scale_eligible,
+    rank_video_sets,
+    words,
+)
 
 
 API_ROOT = "https://www.googleapis.com/youtube/v3"
@@ -173,6 +179,24 @@ def suggest_peers(api_key, channel, limit=5):
     ))
     ids = []
     seen = {channel["channelId"]}
+    candidates = []
+
+    def fetch_candidates(channel_ids):
+        if not channel_ids:
+            return []
+        payload = _get(api_key, "channels", {
+            "part": "snippet,statistics,contentDetails,topicDetails",
+            "id": ",".join(channel_ids[:50]),
+        })
+        found = []
+        for item in payload.get("items", []):
+            candidate = _channel_from_item(item)
+            if not peer_scale_eligible(channel, candidate):
+                continue
+            candidate.update(peer_match(channel, candidate))
+            found.append(candidate)
+        return found
+
     for query in queries:
         search = _get(api_key, "search", {
             "part": "snippet",
@@ -180,27 +204,21 @@ def suggest_peers(api_key, channel, limit=5):
             "maxResults": 50,
             "q": query,
         })
+        new_ids = []
         for item in search.get("items", []):
             channel_id = item.get("id", {}).get("channelId")
             if channel_id and channel_id not in seen:
                 seen.add(channel_id)
                 ids.append(channel_id)
-        if len(ids) >= limit:
+                new_ids.append(channel_id)
+        candidates.extend(fetch_candidates(new_ids))
+        viable = [candidate for candidate in candidates if candidate["score"] >= 40]
+        if len(viable) >= limit:
             break
     if not ids:
         return []
-
-    payload = _get(api_key, "channels", {
-        "part": "snippet,statistics,contentDetails,topicDetails",
-        "id": ",".join(ids[:50]),
-    })
-    candidates = []
-    for item in payload.get("items", []):
-        candidate = _channel_from_item(item)
-        candidate.update(peer_match(channel, candidate))
-        candidates.append(candidate)
     candidates.sort(key=lambda item: (item["score"], item["topicOverlap"]), reverse=True)
-    return candidates[:limit]
+    return [candidate for candidate in candidates if candidate["score"] >= 40][:limit]
 
 
 def list_channel_videos(api_key, channel):
@@ -242,6 +260,10 @@ def list_channel_videos(api_key, channel):
                 "title": snippet.get("title", ""),
                 "description": snippet.get("description", ""),
                 "publishedAt": snippet.get("publishedAt", ""),
+                "duration": item.get("contentDetails", {}).get("duration", ""),
+                "durationSeconds": duration_seconds(
+                    item.get("contentDetails", {}).get("duration", "")
+                ),
                 "viewCount": int(statistics.get("viewCount", 0) or 0),
                 "likeCount": int(statistics.get("likeCount", 0) or 0),
                 "commentCount": int(statistics.get("commentCount", 0) or 0),

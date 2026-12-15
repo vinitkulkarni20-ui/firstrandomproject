@@ -1,7 +1,7 @@
 import math
 import re
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 
 STOP_WORDS = {
@@ -21,6 +21,9 @@ THEME_STOP_WORDS = STOP_WORDS | {
     "excellent", "helpful", "fantastic", "brilliant", "best", "please",
     "video", "videos", "channel", "watch", "watched", "watching",
     "subscribe", "subscribed", "comment", "comments",
+    "ago", "year", "years", "month", "months", "week", "weeks",
+    "today", "yesterday", "ÿears", "came", "does", "doesn't", "doesn’t", "doesnt",
+    "didn't", "didn’t", "didnt", "work", "works",
 }
 
 SIGNAL_PATTERNS = {
@@ -37,7 +40,7 @@ SIGNAL_PATTERNS = {
     ),
     "concerns": re.compile(
         r"\b(confusing|confused|wrong|issue|problem|bad|hate|disappoint|"
-        r"boring|unclear|doesn't work|didn't work)\b",
+        r"boring|unclear|doesn't work|does not work|didn't work|did not work)\b",
         re.I,
     ),
 }
@@ -72,16 +75,27 @@ def _relative_subscriber_score(left, right):
     return max(0.0, 1.0 - distance / 2.0)
 
 
+def peer_scale_eligible(primary, candidate):
+    primary_count = primary.get("subscriberCount")
+    candidate_count = candidate.get("subscriberCount")
+    if not primary_count or not candidate_count:
+        return True
+    ratio = candidate_count / primary_count
+    return 0.2 <= ratio <= 5
+
+
 def peer_match(primary, candidate):
-    primary_text = " ".join(
-        [primary.get("title", ""), primary.get("description", "")]
-        + primary.get("topicCategories", [])
+    primary_topic_text = " ".join(
+        [primary.get("title", "")] + primary.get("topicCategories", [])
     )
-    candidate_text = " ".join(
-        [candidate.get("title", ""), candidate.get("description", "")]
-        + candidate.get("topicCategories", [])
+    candidate_topic_text = " ".join(
+        [candidate.get("title", "")] + candidate.get("topicCategories", [])
     )
-    topic_score = topic_similarity(primary_text, candidate_text)
+    title_topic_score = topic_similarity(primary_topic_text, candidate_topic_text)
+    description_score = topic_similarity(
+        primary.get("description", ""), candidate.get("description", "")
+    )
+    topic_score = 0.75 * title_topic_score + 0.25 * description_score
 
     left_language = (primary.get("language") or "").lower()
     right_language = (candidate.get("language") or "").lower()
@@ -103,10 +117,10 @@ def peer_match(primary, candidate):
     )
 
     total = (
-        0.62 * topic_score
-        + 0.20 * subscriber_score
+        0.50 * topic_score
+        + 0.30 * subscriber_score
         + 0.12 * language_score
-        + 0.06 * region_score
+        + 0.08 * region_score
     )
     reasons = []
     if topic_score >= 0.08:
@@ -117,8 +131,62 @@ def peer_match(primary, candidate):
         reasons.append("same stated language")
     if region_score == 1.0:
         reasons.append("same stated country")
-    return {"score": round(total * 100), "topicOverlap": round(topic_score, 3),
-            "reasons": reasons}
+    return {
+        "score": round(total * 100),
+        "topicOverlap": round(topic_score, 3),
+        "subscriberRatio": (
+            round(
+                candidate.get("subscriberCount")
+                / primary.get("subscriberCount"),
+                2,
+            )
+            if primary.get("subscriberCount") and candidate.get("subscriberCount")
+            else None
+        ),
+        "reasons": reasons,
+    }
+
+
+def duration_seconds(duration):
+    match = re.fullmatch(
+        r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?",
+        duration or "",
+    )
+    if not match or not any(match.groups()):
+        return None
+    days, hours, minutes, seconds = (
+        int(value or 0) for value in match.groups()
+    )
+    return days * 86400 + hours * 3600 + minutes * 60 + seconds
+
+
+def recent_upload_stats(videos, now=None):
+    now = now or datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=30)
+    recent = [
+        video for video in videos
+        if _timestamp(video.get("publishedAt")) >= cutoff.timestamp()
+    ]
+    with_duration = [
+        video for video in recent if video.get("durationSeconds") is not None
+    ]
+    short_form = [
+        video for video in with_duration if video["durationSeconds"] <= 180
+    ]
+    standard = [
+        video for video in with_duration if video["durationSeconds"] > 180
+    ]
+    return {
+        "periodDays": 30,
+        "totalVideos": len(recent),
+        "shortFormVideos": len(short_form),
+        "standardVideos": len(standard),
+        "durationUnavailableVideos": len(recent) - len(with_duration),
+        "averageStandardDurationSeconds": (
+            round(sum(video["durationSeconds"] for video in standard) / len(standard))
+            if standard else None
+        ),
+    }
 
 
 def _timestamp(value):
@@ -147,7 +215,8 @@ def _extract_themes(comments, total_comments):
         text = comment.get("text", "")
         tokens = [
             token for token in _tokens(text)
-            if len(token) > 2 and token not in THEME_STOP_WORDS
+            if len(token) > 2 and not token.isdigit()
+            and token not in THEME_STOP_WORDS
         ]
         comment_terms = set(tokens)
         comment_phrases = set()
