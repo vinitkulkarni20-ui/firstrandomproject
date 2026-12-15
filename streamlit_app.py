@@ -1,10 +1,10 @@
-import json
 import os
 
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
 from analysis import recent_upload_stats, summarize_comments
+from pdf_export import build_pdf_report
 from youtube_api import (
     YouTubeApiError,
     get_channel,
@@ -17,6 +17,11 @@ from youtube_api import (
 
 MAX_PEERS = 5
 RESULTS_VERSION = 2
+
+
+@st.cache_data(show_spinner=False)
+def _cached_pdf_report(export_data):
+    return build_pdf_report(export_data)
 
 
 def _api_key():
@@ -549,9 +554,9 @@ if analysis_results:
     }
     st.download_button(
         "Download results",
-        data=json.dumps(export_data, ensure_ascii=False, indent=2),
-        file_name="youtube-audience-insights.json",
-        mime="application/json",
+        data=_cached_pdf_report(export_data),
+        file_name="youtube-audience-insights.pdf",
+        mime="application/pdf",
     )
 
     with st.expander("How we reached these conclusions: evidence and details"):

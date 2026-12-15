@@ -12,7 +12,7 @@ A Streamlit dashboard for comparing public comment signals on a YouTube channel 
 - Fetches up to 100 top-level comments per selected video, ordered by relevance. Replies and additional comment pages are not included in this first version.
 - Presents separate plain-language takeaways for your channel and the combined peer audience, followed by evidence, per-video details, and selection methodology.
 - Summarizes recurring themes, English-language praise/concern/question/request signals, and explicit video timestamps mentioned in comments. Question and request signals include recurring topics and sample comment wording.
-- Downloads the results summary as JSON without including the methodology/details section.
+- Downloads a formatted PDF report without including the methodology/details section.
 
 Recent video counts and durations are computed from video metadata already fetched for channel analysis; they do not add API requests. Videos of three minutes or less are labeled short-form, but the public API does not expose aspect ratio to verify that each one is a YouTube Short. The analysis is rule-based, not an LLM-generated summary, representative survey, or definitive sentiment model. Signal percentages are the share of sampled comments matching each rule (categories can overlap), not the share of viewers. English phrase rules may miss or misclassify other languages. Timestamp links are shown only when a comment contains an explicit timecode. Review example comments before acting on a suggested theme or idea.
 
